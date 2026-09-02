@@ -18,6 +18,7 @@ It is intended for VPSes, cloud instances, homelab servers, and other single-hos
 - [Monitoring and telemetry](Monitoring-and-Telemetry)
 - [Operations and troubleshooting](Operations-and-Troubleshooting)
 - [Testing and development](Testing-and-Development)
+- [Performance benchmark](Performance-Benchmark)
 - [Uninstall and recovery](Uninstall-and-Recovery)
 
 ## 30-second walkthrough

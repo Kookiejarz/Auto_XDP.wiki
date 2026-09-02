@@ -11,6 +11,7 @@
 - [Monitoring & Telemetry](Monitoring-and-Telemetry)
 - [Operations & Troubleshooting](Operations-and-Troubleshooting)
 - [Testing & Development](Testing-and-Development)
+- [Performance Benchmark](Performance-Benchmark)
 - [Uninstall & Recovery](Uninstall-and-Recovery)
 
 ---
@@ -19,4 +20,3 @@
 - [Latest release](https://github.com/Kookiejarz/Auto_XDP/releases/latest)
 - [Issues](https://github.com/Kookiejarz/Auto_XDP/issues)
 - [Security policy](https://github.com/Kookiejarz/Auto_XDP/security/policy)
-
