@@ -1,0 +1,22 @@
+## Auto XDP
+
+- [Home](Home)
+- [Installation & Upgrade](Installation-and-Upgrade)
+- [Configuration Reference](Configuration-Reference)
+- [CLI Reference](CLI-Reference)
+- [Architecture & Packet Flow](Architecture-and-Packet-Flow)
+- [Security & Rate Limits](Security-Policies-and-Rate-Limits)
+- [BPF Maps & Low-Level API](BPF-Maps-and-Low-Level-API)
+- [Custom BPF Handlers](Custom-BPF-Handlers)
+- [Monitoring & Telemetry](Monitoring-and-Telemetry)
+- [Operations & Troubleshooting](Operations-and-Troubleshooting)
+- [Testing & Development](Testing-and-Development)
+- [Uninstall & Recovery](Uninstall-and-Recovery)
+
+---
+
+- [Repository](https://github.com/Kookiejarz/Auto_XDP)
+- [Latest release](https://github.com/Kookiejarz/Auto_XDP/releases/latest)
+- [Issues](https://github.com/Kookiejarz/Auto_XDP/issues)
+- [Security policy](https://github.com/Kookiejarz/Auto_XDP/security/policy)
+
