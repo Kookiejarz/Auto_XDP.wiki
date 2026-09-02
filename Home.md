@@ -12,6 +12,7 @@ It is intended for VPSes, cloud instances, homelab servers, and other single-hos
 - [Complete configuration reference](Configuration-Reference)
 - [CLI reference](CLI-Reference)
 - [Architecture and packet flow](Architecture-and-Packet-Flow)
+- [Architecture decisions](Architecture-Decisions)
 - [Security policies and rate limits](Security-Policies-and-Rate-Limits)
 - [Custom BPF handlers](Custom-BPF-Handlers)
 - [Monitoring and telemetry](Monitoring-and-Telemetry)
@@ -75,4 +76,3 @@ When the web server starts listening, port 8080 is added to the active policy. W
 ## Documentation baseline
 
 This Wiki was checked against `main` commit `a125c4e` on 2026-09-02 and the complete configuration present in the working tree at that time. Where older README text conflicts with runtime probes or current code, this Wiki documents the implemented behavior.
-
