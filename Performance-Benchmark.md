@@ -2,7 +2,7 @@
 
 This historical benchmark simulates a volumetric UDP flood. An AMD EPYC™ 7Y43 server generated approximately 367k packets per second (188 Mbps) against a 1 vCPU AMD Ryzen 9 3900X instance protected by Auto XDP.
 
-Historical source: the repository README at `1481e41`'s parent commit. Treat the numbers as a recorded result, not a current performance guarantee; hardware, kernel, driver, traffic shape, and XDP mode affect the result.
+Treat the numbers as a recorded result, not a current performance guarantee; hardware, kernel, driver, traffic shape, and XDP mode affect the result.
 
 ## Test environment
 
