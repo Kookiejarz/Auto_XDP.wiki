@@ -16,6 +16,7 @@ for the capability checks and protection-specific limits.
 
 - [Installation and upgrades](Installation-and-Upgrade)
 - [Common commands](Common-Commands)
+- [How it works and comparison](#how-it-works)
 - [Compatibility and protection details](Compatibility-and-Protection-Details)
 - [Important policy behavior](Compatibility-and-Protection-Details#important-behavior)
 - [Custom BPF and port handlers](Custom-BPF-Handlers)
@@ -55,6 +56,26 @@ sudo axdp enable
 Auto XDP now synchronizes allow rules for approved listeners as they appear and
 disappear. You can check the effective policy with `sudo axdp ports` and open
 the live dashboard with `sudo axdp tui`.
+
+## How it works
+
+1. **You define access.** Approve a service, protocol, port, and network zone (such as `public`). The configuration calls this approval a *workload grant*.
+2. **Auto XDP discovers listeners.** It checks which TCP/UDP endpoints exist and which services own them. Unknown or ambiguous ownership does not authorize access.
+3. **It keeps the rules current.** A listener must match a grant before Auto XDP allows inbound service traffic. When the listener disappears, its active allow rule is removed; your approval remains for the next start.
+4. **The backend filters packets.** Auto XDP uses XDP/eBPF when supported, or `nftables` when XDP is unavailable and fallback is permitted. Endpoints that require XDP-specific protection stay closed if that protection is unavailable.
+
+Fresh installs start in **audit mode**: discover services and review approvals before explicitly enabling enforcement. See [First run](#first-run).
+
+Auto XDP protects individual hosts. It can filter traffic that reaches the host, but an attack that saturates the upstream link still requires upstream DDoS mitigation.
+
+## Auto XDP compared with other firewalls
+
+| Solution | How it gets its policy | Where it filters | Who maintains the rules |
+|---|---|---|---|
+| **Auto XDP** | Your service approvals, matched against current listeners | XDP when available, `nftables` fallback | You approve access; Auto XDP synchronizes active rules |
+| `nftables` | Explicit rules | Linux networking stack | The operator or another automation tool |
+| UFW | Explicit rules through a simpler frontend | Its configured firewall backend | The operator or another automation tool |
+| Raw XDP/eBPF | Custom program logic | XDP ingress | The program author |
 
 ## Reference pages
 
