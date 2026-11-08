@@ -2,6 +2,9 @@
 
 - [Home](Home)
 - [Installation & Upgrade](Installation-and-Upgrade)
+- [Common Commands](Common-Commands)
+- [Compatibility & Protection](Compatibility-and-Protection-Details)
+- [Important Behavior](Compatibility-and-Protection-Details#important-behavior)
 - [Configuration Reference](Configuration-Reference)
 - [CLI Reference](CLI-Reference)
 - [Architecture & Packet Flow](Architecture-and-Packet-Flow)

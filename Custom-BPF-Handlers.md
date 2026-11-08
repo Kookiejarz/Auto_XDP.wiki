@@ -1,5 +1,7 @@
 # Custom BPF Handlers
 
+> The TCP/UDP loading and map-sharing guidance under **Load and persist** was migrated on 2026-11-08 from the current working-source README and checked against that working source. It may describe changes not yet included in a published release.
+
 Custom handlers work only with the XDP backend. Auto XDP exposes two `BPF_PROG_TYPE_XDP` tail-call tables:
 
 - Protocol slots, indexed by final IP protocol number 0–255, for GRE, ESP, SCTP, and other L4 protocols.
@@ -101,6 +103,25 @@ sudo axdp slot list
 sudo axdp port-handler list
 ```
 
+### TCP/UDP maps and authorization
+
+Custom TCP/UDP port handlers can be loaded with
+`sudo axdp port-handler load udp 30120 /path/to/handler.c` (or a compiled `.o`).
+The loader inspects the object with libbpf and reuses only declared public maps.
+The shared-map contract includes `slot_ctx_map`, `hblk4`, `hblk6`, `udp_hv4`,
+`udp_hv6`, `pkt_counters`, `byte_counters`, `pkt_ringbuf`, and `xdp_runtime_cfg`.
+The current working source also recognizes `profile_ctx_map`, `tc_handler_ctx`,
+`sctp_whitelist`, `tcp_synck_policy`, `sync_run_cfg`, `sync_handoff4`, and
+`sync_handoff6`. Maps outside this shared-map contract remain private to the
+handler. A declared public map requires an existing compatible pinned instance;
+missing or incompatible maps reject the candidate before replacing the active
+handler. A handler that parses packets and keeps its own state can declare no
+shared maps. Loading a handler does not create a service grant or automatically
+add its verdicts to the main counters. Built-in protocol handlers and required
+TCP protection profiles retain their required-map checks.
+
+### Transactional loading and persistence
+
 The transactional load path:
 
 1. Compiles a `.c` input if necessary and loads a candidate program.
@@ -120,7 +141,7 @@ TCP/UDP port handlers run after base parsing and the main admission/rate policy 
 
 - GRE: validates the minimum GRE header and rejects unsupported/unsafe version or flag combinations.
 - ESP: validates the minimum ESP structure and basic SPI constraints.
-- SCTP: uses configured permanent SCTP ports and shared conntrack maps.
+- SCTP: uses explicit destination-port grants in `sctp_whitelist`; the handler does not maintain separate connection state.
 
 With `slots.default_action = "drop"`, any unhandled non-TCP/UDP/ICMP protocol is denied. Inventory tunnels and VPN protocols before enabling that policy.
 

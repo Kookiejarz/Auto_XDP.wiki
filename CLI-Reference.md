@@ -1,5 +1,7 @@
 # CLI Reference
 
+This page retains the September 2, 2026 command reference. For the current working-source service-approval workflow, see [Common commands](Common-Commands). Some legacy commands below are no longer available; use `axdp --help` from your installed version.
+
 `axdp` is the installed administration entry point. With no subcommand it runs `axdp stats`. Read-only commands may work for users with the required map/socket permissions; configuration, BPF, service, and firewall changes require root.
 
 ## Status and monitoring
