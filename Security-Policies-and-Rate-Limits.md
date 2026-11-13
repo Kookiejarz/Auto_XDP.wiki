@@ -1,52 +1,61 @@
 # Security Policies and Rate Limits
 
+Updated November 12, 2026 for [v26.11.12a](https://github.com/Kookiejarz/Auto_XDP/releases/tag/v26.11.12a).
+
 ## Choose the narrowest control
 
 | Requirement | Control |
 |---|---|
-| Expose a service only while it listens | Automatic discovery |
-| Keep a port open while its process restarts | Permanent port |
-| Never auto-expose a listener | Discovery exclusion |
-| Allow one network to a private TCP port | TCP ACL |
-| Let a network bypass limits on an admitted UDP service | UDP ACL |
-| Give an administration source broad TCP access | Trusted CIDR, used cautiously |
-| Tune one application | Per-process or per-service rate table |
+| Expose an approved service while its listener exists | Subject grant for its zone, protocol and port. |
+| Keep a private listener from becoming public | Omit the public grant; use an appropriate private bind/zone. |
+| Exclude a listener from discovery | Discovery port or local bind-address exclusion. |
+| Exempt a known source from selected mitigation checks | Trusted CIDR or protocol/port ACL after endpoint authorization. |
+| Tune a specific service | Process/service rate override. |
+| Require Minecraft protocol validation | Subject protection profile; requires XDP. |
+
+Listener discovery, a profile, a trusted source and an ACL cannot independently
+create service exposure. Changes take effect after detection and reconciliation;
+they are not instantaneous. Auto XDP cannot recover upstream bandwidth already
+saturated by a volumetric attack.
 
 ## Trust and ACL semantics
 
-### Trusted CIDRs
+The endpoint's address/interface scope and authorization are checked before
+service-traffic exemptions. A confirmed Linux conntrack reply to an outgoing
+TCP/UDP connection has its own exception; it does not open the ephemeral port
+to unsolicited traffic.
 
-- TCP: a matching pure SYN can pass even when the destination was not discovered, and it bypasses SYN limits.
-- UDP: trust never opens a closed port. On an admitted port, it bypasses UDP limits and the port handler.
-- AbuseIPDB: trust is evaluated before the blocklist.
+- For TCP SYNs, trusted or ACL-matching sources can bypass SYN mitigation.
+  Required protection profiles and handler checks still apply.
+- For UDP, trusted sources bypass selected limits and port handlers after
+  authorization. ACL matches occur later in the path; blocklist and global
+  limiter fast-path decisions can already have applied.
+- An ACL match is an exemption for matching traffic, not an automatic denial
+  rule for all other sources. Other sources may use the normal service policy.
+- Neither trust nor an ACL bypasses the earlier structural packet validation.
 
-Trust is intentionally broad. Prefer an ACL when a source needs only a few ports.
+A source-only restriction should not be inferred from `axdp acl add` alone.
+Use the intended ingress zone/bind scope or a separately managed firewall
+restriction when that is the requirement. See the release's
+[XDP policy](https://github.com/Kookiejarz/Auto_XDP/blob/v26.11.12a/bpf/xdp_firewall.c) for protocol-specific ordering.
 
-### ACLs
+## TCP SYN protection
 
-- A TCP ACL admits its listed ports for the matching source CIDR and bypasses SYN limiting.
-- A UDP ACL still requires the destination port in the UDP whitelist, then bypasses limits and the handler.
-- Each protocol/CIDR rule supports at most 64 ports.
+The current base TCP policy has per-source and per-prefix SYN rate controls,
+plus optional whole-port SYN-cookie protection. It does not maintain the old
+three concurrent-established-connection counters.
 
-### Permanent ports and discovery exclusions
+| Default tier | Source SYN/s | Aggregate prefix SYN/s |
+|---|---:|---:|
+| Strict | 5 | 50 |
+| Normal | 100 | 1000 |
 
-- A permanent port is independent of process lifetime.
-- A discovery exclusion only blocks automatic admission and does not override a permanent entry.
-- Bind-CIDR exclusions evaluate local listener addresses, not remote client sources.
-
-## Five default TCP layers
-
-A discovered TCP port receives either a normal or strict tier. A port is sensitive when its process/service has an explicit `syn_by_*` rate at or below `sensitive_port_threshold`.
-
-| Layer | Configuration | Strict | Normal |
-|---|---|---:|---:|
-| L1 per-source SYN/s | `default_tcp_syn_rate_*` | 5 | 100 |
-| L2 per-prefix SYN/s | `default_tcp_syn_agg_rate_*` | 50 | 1000 |
-| L3 established per source | `default_tcp_established_per_src_*` | 5 | 50 |
-| L4 established per prefix | `default_tcp_established_per_prefix_*` | 20 | 200 |
-| L5 established total per port | `default_tcp_established_per_port_*` | 200 | 5000 |
-
-Lookup normally prefers process name, then `/etc/services` name, then the tier default:
+An explicit positive process/service SYN rate at or below
+`xdp.runtime.sensitive_port_threshold` (default 5) selects the strict tier.
+A process override is authoritative, including zero. A low service-name value
+acts as a sensitivity marker; absent a process override, the source limiter
+uses the strict default. A higher service override is used directly. Aggregate
+overrides prefer process, then service, then the selected tier.
 
 ```toml
 [rate_limits.syn_by_proc]
@@ -56,19 +65,16 @@ caddy = 500
 [rate_limits.syn_agg_by_service]
 http = 5000
 https = 5000
-
-[rate_limits.tcp_conn_by_proc]
-sshd = 5
-caddy = 200
-
-[rate_limits.tcp_conn_prefix_by_service]
-http = 2000
-
-[rate_limits.tcp_conn_port_by_service]
-https = 50000
 ```
 
-`source_cidr_v4` and `source_cidr_v6` define aggregation. `32/128` is per address; `24/64` groups a whole IPv4 /24 or IPv6 /64. Wider grouping resists distributed sources but increases collateral throttling for NATs and large client networks.
+Names in `*_by_proc` come from the observed process; `*_by_service` uses the
+local `/etc/services` catalogue. Neither name lookup grants access.
+Use `axdp ports` and audit/explain output to inspect the resolved policy.
+
+`source_cidr_v4` and `source_cidr_v6` control per-source bucket grouping
+(default `/32` and `/128`). The aggregate limiters use these same configured
+prefix lengths with separate budgets; see the [rate-limit implementation](https://github.com/Kookiejarz/Auto_XDP/blob/v26.11.12a/bpf/include/rate_limit.h).
+Wider grouping can throttle legitimate clients sharing a network.
 
 ## UDP protection
 
@@ -89,37 +95,48 @@ udp_global_window_seconds = 1
 udp_global_byte_rate_mbps = 1000
 ```
 
-- `udp_by_*`: packets/s per source bucket.
-- `udp_agg_bytes_by_*`: bytes/s per source prefix for a matching service port.
-- `udp_global_byte_rate_mbps`: aggregate across all admitted UDP ports; 0 disables.
-- XDP uses per-CPU accumulation plus shared state to reduce hot-path locking. nftables uses meters/limits to approximate the policy.
+- `udp_by_*`: packets per second in each configured source bucket.
+- `udp_agg_bytes_by_*`: aggregate bytes per second by source prefix and service port.
+- `udp_global_byte_rate_mbps`: global untrusted UDP ceiling; zero disables it.
+- XDP uses per-CPU accumulation and shared global state; nftables uses its
+  own meters/limits, so exact implementation and burst behavior differ.
+
+The values above are examples, not universal production sizing. Matching a
+trusted source or ACL can change which later checks run, as described above.
 
 ## Per-port rate-map capacity
 
-Each rate-limited port gets separate IPv4/IPv6 LRU inner maps, so an attack on one port cannot evict another port's per-source state.
+Each rate-limited port has separate IPv4/IPv6 LRU inner maps, isolating its
+per-source state from other ports. The compiled templates require **16384 IPv4**
+and **4096 IPv6** entries. Arbitrary sizes and nonempty per-process/service
+capacity overrides are rejected. LRU eviction remains possible within a map;
+capacity is not an unlimited memory or cardinality guarantee.
 
-```toml
-[rate_limits]
-map_entries_v4 = 16384
-map_entries_v6 = 4096
+## Optional protocol protection
 
-[rate_limits.map_entries_by_proc]
-named = 32768
+- Minecraft Java uses a subject protection profile, Linux conntrack and
+  observed server progress. A missing required profile keeps its endpoints closed.
+- SYN-cookie protection uses whole-port budgets and optional kernel listener
+  handoff. It requires the supported helpers and a verifiably NAT-free namespace.
+- ICMP Echo Reply protection is an optional module that checks a confirmed
+  conntrack request/reply tuple.
 
-[rate_limits.map_entries_by_service]
-domain = 32768
-```
+See [Compatibility and protection details](Compatibility-and-Protection-Details)
+for activation and limitations.
 
-Capacity lookup prefers process, then service, then the global size. Larger maps consume more kernel memory; increase them only after observing source cardinality or eviction pressure.
+## ICMP, fragments, bogons and other protocols
 
-## ICMP, fragments, bogons, and other protocols
-
-- ICMP/ICMPv6 echo requests share a token bucket configured by `icmp_burst_packets` and `icmp_rate_pps`.
-- Required ICMP errors and IPv6 Neighbor Discovery are not treated as echo flood traffic.
-- IPv4 and IPv6 fragments are dropped. Fix MTU/PMTUD problems instead of relying on fragmentation.
-- `firewall.bogon_filter = true` is appropriate on public ingress but may reject legitimate RFC1918 traffic on internal interfaces.
-- `slots.default_action = "drop"` makes other IP protocols an explicit allowlist; load GRE/ESP/SCTP handlers before using them.
-- 6in4 packets must match `[tunnel].sit4_endpoints`.
+- Untrusted ICMP/ICMPv6 echo requests use the configured token bucket.
+- Supported ICMP errors and IPv6 Neighbor Discovery are handled separately.
+- IP fragments and structurally invalid or truncated IP/transport packets are
+  dropped; Auto XDP does not implement fragment reassembly.
+- Bogon filtering can reject legitimate private source ranges on internal ingress.
+  The shipped template disables it; review the actual configuration.
+- Missing protocol slots use `slots.default_action`, `drop` by default.
+  GRE/ESP handlers perform structural checks; they are not tunnel authentication.
+- SCTP needs an authorized endpoint and the SCTP handler. Its built-in handler
+  is stateless and does not implement a separate association table.
+- IPv4 protocol 41 requires a configured outer source in `tunnel.sit4_endpoints`.
 
 ## Under-attack mode
 
@@ -127,7 +144,9 @@ Capacity lookup prefers process, then service, then the global size. Larger maps
 sudo axdp under-attack on
 ```
 
-This disables XDP drop-event ring-buffer writes. Filtering and counters continue; the TUI stops receiving detailed new drop events but still shows aggregate statistics.
+This suppresses eligible XDP packet records while filtering and packet/drop
+counters continue. Socket notifications may still be visible. Use
+`sudo axdp under-attack off` to resume packet records.
 
 ## AbuseIPDB
 
@@ -138,20 +157,18 @@ sources = ["s1003d"]
 refresh_seconds = 3600
 ```
 
-The integration consumes borestad's 100%-confidence IPv4 feeds and needs no API key.
+This optional integration consumes configured IPv4 feeds through the XDP
+backend. Fetch failures or empty refreshes retain the previous data; candidate
+updates are staged and failures roll back. Trust/ACL ordering is protocol
+specific. See [the synchronizer](https://github.com/Kookiejarz/Auto_XDP/blob/v26.11.12a/auto_xdp/abuseipdb.py).
 
-- IPv4 only.
-- Minimum refresh interval: 60 seconds.
-- A fetch failure or empty result retains the previous map.
-- New input is validated and staged before stale entries are removed.
-- A failed map update rolls back staged changes.
-- The runtime active flag is enabled only for a valid nonempty map.
+## Tuning workflow
 
-## Safe tuning workflow
+1. Inspect `axdp stats --watch --rates` and the TUI reason codes.
+2. Identify whether the cause is authorization, source/prefix rate, global UDP,
+   a protection profile, or the optional cookie guard.
+3. Change a narrow, supported override and inspect the resolved policy.
+4. Test both approved and denied connections from another host.
 
-1. Observe `axdp stats --watch --rates` and TUI reason codes.
-2. Identify the exact layer: source, prefix, connection, or global UDP.
-3. Add a narrow process/service override before changing global defaults.
-4. Confirm the process/service identity and displayed policy with `axdp ports`.
-5. Test allowed and denied paths from an external host.
-
+Packet events are bounded samples. Use dedicated counters for totals, and do
+not sum overlapping diagnostic stages as packet counts.

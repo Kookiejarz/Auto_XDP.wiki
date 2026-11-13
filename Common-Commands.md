@@ -1,6 +1,6 @@
 # Common commands
 
-Migrated from the current working-source README on November 8, 2026. This guide may include changes not yet available in a published release.
+Updated November 12, 2026 for [v26.11.12a](https://github.com/Kookiejarz/Auto_XDP/releases/tag/v26.11.12a).
 
 ```bash
 # Show the active backend and its health
@@ -33,6 +33,8 @@ sudo xdp-port-sync --mode observe --explain
 kill %1
 ```
 
-Port 8080 is reported as an unapproved endpoint unless its process is mapped by a matching subject grant. See `architecture.md` in the same working-source checkout for the policy format and the legacy compatibility boundary.
+Port 8080 is reported as an unapproved endpoint unless its process is mapped by
+a matching subject grant. See [Configuration reference](Configuration-Reference)
+for the policy format and [First run](Home#first-run) for the approval workflow.
 
 Use `axdp --help` from your installed version for its complete command list.

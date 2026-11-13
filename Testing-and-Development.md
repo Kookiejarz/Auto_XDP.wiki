@@ -1,5 +1,7 @@
 # Testing and Development
 
+Updated November 12, 2026 for [v26.11.12a](https://github.com/Kookiejarz/Auto_XDP/releases/tag/v26.11.12a).
+
 ## Development setup
 
 ```bash
@@ -79,7 +81,9 @@ The Full Validation workflow has three main layers:
 
 1. Quality: static, mypy, unit, component, and smoke.
 2. Distribution installs: privileged containers for Debian, Ubuntu, Fedora, openSUSE, Arch, Alpine, AlmaLinux, and Rocky Linux, including reinstall over an existing deployment.
-3. Ubuntu E2E: a BTF-capable VM testing veth install, installed runtime, kernel packet policy, upgrade/rollback, uninstall residue, clean reinstall, and nftables fallback.
+3. Ubuntu E2E: separate XDP and nftables-fallback jobs on the runner's own kernel, covering installed runtime and lifecycle checks. The full XDP
+   job includes packet-policy integration, upgrade/rollback, uninstall residue
+   and clean reinstall. The workflow currently pins Ubuntu 26.04.
 
 Quality gates the later jobs.
 

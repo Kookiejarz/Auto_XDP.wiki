@@ -1,14 +1,14 @@
 # Compatibility and Protection Details
 
-Migrated on 2026-11-08 from the current working-source README; this page may describe changes that have not been released.
+Updated November 12, 2026 for [v26.11.12a](https://github.com/Kookiejarz/Auto_XDP/releases/tag/v26.11.12a).
 
 The sections below cover optional protection and deployment-specific behavior.
 For policy configuration and reconciliation details, see
-`architecture.md` (working-source file, not currently published on `main`).
+[the architecture reference](https://github.com/Kookiejarz/Auto_XDP/blob/v26.11.12a/architecture.md).
 
 ## Workload grants and network zones
 
-Legacy `permanent_ports` configuration is rejected; exposure must use workload
+Nonempty legacy `permanent_ports` configuration is rejected; exposure must use workload
 grants and zones.
 
 A grant restricted to named zone interfaces waits while those interfaces are
@@ -60,7 +60,7 @@ software untouched and backs off failed checks, up to five minutes.
 ## Optional ICMP Echo Reply protection
 
 Optional ICMP Echo Reply protection uses the small
-`axdp_icmp` kernel module (documented in working-source `handlers/ICMP.md`, not currently published on `main`). It exposes one
+`axdp_icmp` kernel module (see [ICMP module documentation](https://github.com/Kookiejarz/Auto_XDP/blob/v26.11.12a/handlers/ICMP.md)). It exposes one
 read-only kfunc backed by Linux conntrack, with no separate flow table. When
 enabled, IPv4/IPv6 Echo Replies require a confirmed request's reply tuple;
 unmatched replies are dropped at XDP and counted as `ICMP_REPLY_UNTRACKED`.
@@ -107,6 +107,10 @@ new eligible interface or a failed inventory query marks health as degraded.
 This coverage check does not attach XDP to hotplugged interfaces; rerun the
 installer to apply the refreshed selection. JSON output also includes driver,
 bus and topology details when the kernel exposes them.
+
+For the recognized ENA native-XDP MTU-limit error, auto mode tries generic
+without changing the MTU. Explicit native mode remains strict; other errors
+are classified independently.
 
 Reload replaces programs within their active mode without detaching protection.
 An already attached native veth program can therefore remain native during an

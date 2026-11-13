@@ -1,98 +1,119 @@
 # Architecture and Packet Flow
 
+Updated November 12, 2026 for [v26.11.12a](https://github.com/Kookiejarz/Auto_XDP/releases/tag/v26.11.12a).
+
 ## Component map
 
 ```text
-Listening sockets / proc events / periodic scan
-                    │
-                    ▼
-            xdp_port_sync.py
-      discovery → policy → reconciliation
-              │                │
-              │                ├── pinned XDP BPF maps
-              │                └── atomic nftables table
-              │
-              ├── AbuseIPDB background sync (XDP only)
-              └── SIGHUP configuration reload
-
-NIC ingress ─────► xdp_firewall.o ─────► Linux network stack
-                         ▲
-Host egress ─────► tc_flow_track.o ─────┘ shared conntrack maps
-
-socket tracepoint ─► sock_state_rb ─► immediate reconciliation trigger
-XDP pkt_ringbuf ───► pkt_relay.py ─► Unix socket ─► axdp tui / clients
+Sockets / systemd / Docker or Podman publications
+                       |
+                       v
+            Runtime endpoint observation
+                       |
+            Ownership + explicit grants + zones
+                       |
+                       v
+             Policy reconciliation
+                /              \
+       XDP policy maps      Atomic nftables table
+              |
+NIC ingress -> XDP -> Linux networking / conntrack / application
+              |                   |
+              |             TC egress dispatcher -> optional handler
+              v
+      counters / event ring -> relay -> CLI / TUI
 ```
+
+The full data contract is in the [source architecture reference](https://github.com/Kookiejarz/Auto_XDP/blob/v26.11.12a/architecture.md).
 
 ## Control plane
 
-`xdp_port_sync.py` loads `/etc/auto_xdp/config.toml`, discovers listeners, builds a desired state, and asks the active backend to reconcile it. Desired state includes:
+A round uses one immutable configuration snapshot. Discovery supplies facts;
+the policy compiler combines them with ownership, service grants, ingress zones
+and required protection. The result contains endpoint targets, not a blanket
+allowlist of every listening port.
 
-- discovered and permanent TCP/UDP/SCTP ports;
-- trusted CIDRs, ACLs, and 6in4 endpoints;
-- per-port TCP/UDP rate and connection policies;
-- bogon, under-attack, timeout, and runtime settings;
-- protocol-slot and port-handler configuration.
+The reconciler revokes old exposure before preparing dependent resources,
+admits only ready targets, then cleans up unused resources. Failed revocation
+blocks dependent work. Kernel readback distinguishes confirmed state, cached
+execution records and unknown state. Discovery failure retains the previous
+policy instead of applying an empty observation.
 
-Events are debounced to avoid repeated policy writes during process restart bursts. A separate full reconciliation runs about every 30 seconds to repair missed events and map drift. If discovery fails, the daemon retains the last applied policy instead of reconciling to an empty port set.
+A dedicated notification receiver coalesces process/relay hints while the
+worker owns discovery and policy writes. Relay changes can request immediate
+reconciliation; process bursts are debounced. Periodic full reconciliation
+repairs missed notifications and drift. This does not eliminate the delay
+between a service change and its enforcement update.
 
 ## XDP ingress path
 
-The important ordering is:
+1. Validate Ethernet, supported VLAN nesting and IP headers.
+2. Handle non-IP traffic separately; reject malformed IP, fragments and invalid
+   transport structure before service admission.
+3. Apply configured source/bogon and protocol checks.
+4. For TCP/UDP, check the exact confirmed Linux conntrack tuple. A REPLY-direction
+   match may pass without exposing a local ephemeral listener.
+5. Service requests still need endpoint address/interface scope and a current
+   authorization policy, even if their connection is already tracked.
+6. Apply protocol-specific trust/ACL exemptions, rate limits, optional cookie
+   challenges and required/custom handler checks.
+7. Account for the terminal verdict and emit eligible, bounded packet records.
 
-1. Parse Ethernet and supported 802.1Q/QinQ depth. Excess VLAN nesting is dropped; a truncated VLAN header is passed to the kernel.
-2. Pass non-IP traffic such as ARP.
-3. Parse IPv4 or IPv6 and traverse supported IPv6 extension headers.
-4. Drop IPv4/IPv6 fragments. If enabled, apply bogon-source filtering before transport admission.
-5. Validate TCP/UDP lengths, ports, and TCP flags.
-6. Evaluate trust, ACL, conntrack, port admission, rate limits, and handlers in protocol-specific order.
-7. Pass required ICMP errors and IPv6 NDP; rate-limit echo requests with a global token bucket.
-8. Admit IPv4 protocol 41 only from configured SIT endpoints.
-9. Dispatch other protocols by final IP protocol number. A missing slot uses `slots.default_action`.
+See [Security and rate limits](Security-Policies-and-Rate-Limits) for differences
+between TCP and UDP ordering. Trust/ACL exemptions do not create grants.
 
-### TCP
+### Endpoint maps
 
-- Port 0, NULL/XMAS, SYN+FIN, SYN+RST, RST+FIN, and invalid/truncated TCP data offsets are dropped.
-- Trusted sources and TCP ACLs can admit matching pure SYN packets.
-- Established and host-originated return traffic depends on conntrack maps.
-- New SYNs must use an admission path and pass five rate/connection layers.
-- Port handlers can implement multi-packet validation. Pending-dispatch maps let later ACK/data packets re-enter a handler before a final conntrack-miss drop.
-- FIN/RST processing, inactivity timeouts, and GC release state and connection counters.
+Public TCP admission uses `tcp_whitelist`, an array of structured endpoint
+policies containing allow, profile and generation fields. Public UDP/SCTP use
+port-indexed allow values. TCP/UDP zone maps add interface-specific policies.
+`endpoint_scopes` checks address family, destination address and ingress
+interface. SYN/UDP rate-policy maps are separate from these admission maps.
 
-### UDP
+### Other protocols
 
-- The destination port must first be admitted. Trust and ACLs never open a closed UDP port.
-- Host-originated return tuples can pass via UDP conntrack.
-- A trusted/ACL match on an admitted port bypasses UDP rate limits and the port handler.
-- Other traffic is evaluated by per-source packet rate, per-prefix byte rate, global byte rate, and optional port handler.
-
-### SCTP and other protocols
-
-SCTP ports are not automatically discovered. Enable the built-in SCTP slot handler and configure `[permanent_ports].sctp`; the handler uses shared whitelist and conntrack maps. GRE and ESP handlers perform basic structural validation. Custom protocols use the same tail-call ABI.
+ICMP errors, Neighbor Discovery and echo requests have dedicated handling;
+optional Echo Reply protection uses a kernel conntrack kfunc. IPv4 protocol 41
+checks authorized tunnel endpoints. GRE/ESP/SCTP use protocol handlers; the
+built-in SCTP handler is stateless and requires endpoint admission.
 
 ## Stateful return traffic
 
-`tc_flow_track.o` is attached at egress on every target interface:
+Linux conntrack is the TCP/UDP transport-state authority. XDP uses lookup/release
+kfuncs and does not create or refresh conntrack entries. A confirmed REPLY tuple
+can match the first UDP reply or TCP SYN-ACK before SEEN_REPLY/ESTABLISHED is set.
+Service traffic in ORIGINAL direction still traverses endpoint authorization.
 
-- An outbound TCP SYN creates the reverse tuple required for SYN-ACK and subsequent return traffic.
-- An outbound UDP datagram creates the reverse tuple required for a reply.
-- The `tc` and XDP programs share pinned conntrack maps.
+Startup activates namespace-local conntrack through the owned
+`inet auto_xdp_conntrack` nftables table, which contains an output counter and
+no packet verdict. The current lookup uses conntrack zone 0 in the ingress
+network namespace. NOTRACK, other zones and separately tracked namespaces do
+not receive this exception. Host SNAT reply tuples are supported; arbitrary
+cross-namespace/container routing requires correct, verified hook placement.
 
-Install/reload also seeds already established TCP sessions to reduce disruption. `conntrack_refresh_seconds` limits timestamp write amplification; TCP, UDP, SYN, and GC timers control reclamation.
+`tc_egress_dispatch.o` routes server responses to optional service handlers.
+Its bounded flow cache contains service-routing metadata, not independent
+transport state or authorization. Minecraft uses that hook to observe server
+progress; its proof records are tied to full policy/profile generations.
+The old `tc_flow_track.o` and custom TCP/UDP conntrack-map design are obsolete.
 
 ## nftables backend
 
-The fallback uses a dedicated table, normally `inet auto_xdp`, containing TCP/UDP/SCTP port sets, IPv4/IPv6 trusted sets, optional bogon sets, ACLs, dynamic sets, and meters. A complete candidate is committed in one nft batch, so parse or kernel-validation failure leaves the previous table intact.
-
-nftables mirrors public policy semantics where practical, including malformed-packet checks, trust/ACL behavior, port admission, TCP/UDP limits, ICMP handling, and the default action for other protocols. These features remain XDP-specific:
-
-- driver-level early drop and its performance benefit;
-- custom BPF protocol/port handlers;
-- per-packet BPF ring-buffer telemetry;
-- handler-specific BPF state machines.
+The fallback compiles endpoint scope and supported policy into one atomic nft
+transaction. Failed validation leaves the prior table intact. It does not
+supply XDP ring-buffer events, BPF map inventory or custom BPF handlers.
+Endpoints requiring XDP-only profiles or SYN-cookie protection remain closed
+when the fallback cannot supply them.
 
 ## Transactional update and recovery
 
-The XDP runtime uses `xdp_fw_next` and `xdp_fw_rollback` pin generations. Candidate maps, program identity, and `tc` attachments are verified before replacement. On failure, the previous program is restored. The runtime refuses to layer nftables fallback over an interface that still has an unresolved XDP attachment.
+XDP candidates and rollback generations are verified before replacement.
+An unresolved attachment prevents unsafe fallback. Installed files use
+immutable release generations and an atomic `current` symlink; the install
+transaction records enough state for interrupted-switch recovery.
 
-Installed files use immutable release generations and an atomic `current` symlink. An install transaction records the switch phase so startup can recover an interrupted release change.
-
+Compatible handler replacement reuses versioned private maps and verifies its
+XDP/optional TC entries. Incompatible state contracts retain the old handler;
+explicit unload discards private state. The two-hook switch is not atomic.
+See [Architecture decisions](Architecture-Decisions), [Handler SDK](https://github.com/Kookiejarz/Auto_XDP/blob/v26.11.12a/handlers/README.md)
+and [Uninstall and recovery](Uninstall-and-Recovery).

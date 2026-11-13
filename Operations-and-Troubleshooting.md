@@ -1,5 +1,7 @@
 # Operations and Troubleshooting
 
+Updated November 12, 2026 for [v26.11.12a](https://github.com/Kookiejarz/Auto_XDP/releases/tag/v26.11.12a).
+
 ## First-response checklist
 
 Run these before changing anything:
@@ -23,39 +25,51 @@ For OpenRC, inspect `rc-service ... status` and the distribution's service logs.
 
 ## A service is listening but unreachable
 
-1. Confirm the socket and bind address:
-
-   ```bash
-   sudo ss -lntup
-   sudo axdp ports
-   ```
-
-2. Check `discovery.exclude_loopback`, `exclude_bind_cidrs`, and `exclude_ports`.
-3. Confirm the ingress interface appears in `axdp backend` and `machine-state.json`.
-4. Check ACL/trust intent. A TCP ACL may be the only path to an otherwise closed port.
-5. Inspect drop reasons in `axdp tui` or counters in `axdp stats`.
-6. Test from a new remote connection; existing conntrack state can produce a different result.
-7. Check cloud security groups, provider firewalls, routing, and the application itself.
-
-For an intentional temporary opening:
+Inspect observation, authorization and actual backend state separately:
 
 ```bash
-sudo axdp permanent add tcp 8080 emergency-test
+sudo ss -lntup
+sudo axdp discover
+sudo axdp exposure
+sudo axdp explain tcp/443
+sudo axdp grants
+sudo axdp backend
 ```
 
-Remove it after diagnosis.
+1. Use the real protocol and port in `explain`. Confirm the observed owner and
+   bind address; a listening socket alone does not authorize access.
+2. Confirm a matching subject/zone/port grant and that enforcement is enabled.
+3. Check discovery exclusions and whether a named zone interface exists.
+4. Inspect required profiles or SYN-cookie protection. An unavailable required
+   XDP feature keeps its endpoints closed, including on fallback.
+5. Check TUI event reasons and counters. Unknown/unreadable backend state is
+   not evidence that a requested change has been applied.
+6. Test a new connection from another host; also inspect cloud firewalls,
+   other local rules, routing and the application.
+
+To intentionally authorize a service, use its actual discovered unit and port,
+for example `sudo axdp allow nginx.service tcp/443 --zone public` for an already
+configured HTTPS listener. Remove that grant with the matching `axdp deny`
+command when it is no longer intended. The old permanent-port commands do not
+apply to this release. Trust and ACLs do not open ungranted endpoints.
 
 ## A private listener is being exposed
 
-Exclude its port or local bind network:
+Inspect `axdp exposure`, `axdp grants` and the listener's bind address. Remove
+any unintended public grant with `axdp deny` and verify the resulting backend
+state. A broad wildcard listener still needs explicit authorization.
+
+Discovery exclusions can additionally keep a local listener out of inventory:
 
 ```bash
 sudo axdp exclude port add 3306
 sudo axdp exclude src add 10.0.0.0/8
-sudo axdp ports
 ```
 
-`exclude src` means the local bind source/address. If a process binds `0.0.0.0`, a private-CIDR exclusion will not classify it as private-only; exclude the port or fix the bind address.
+`exclude src` refers to the local bind address, not the remote client. It does
+not classify `0.0.0.0` as a private-only bind. Use the correct service grant,
+zone and bind address; an ACL match by itself does not deny other sources that
+qualify for the normal public-service path.
 
 ## XDP fell back to nftables
 
@@ -66,14 +80,18 @@ sudo mount | grep ' /sys/fs/bpf '
 command -v bpftool clang tc nft
 ```
 
-Common causes:
+For XDP unavailability or activation failures, inspect:
 
-- kernel lacks the required `ARRAY_OF_MAPS` behavior (normally need 5.10+);
+- missing XDP conntrack lookup/release kfuncs, conntrack activation, or required map-in-map support;
 - BPF creation denied by privileges, lockdown, container policy, or LSM;
 - missing BPF object or required pinned map;
 - verifier rejection on the current kernel/toolchain;
 - NIC/driver cannot attach native XDP and generic mode is disallowed;
-- `tc` egress tracker cannot be installed or verified.
+- the required TC dispatcher or optional protection hook cannot be installed or verified.
+
+A kernel version alone is not a compatibility guarantee. Permission, resource,
+configuration and unclassified attachment failures block automatic fallback.
+See [Compatibility and protection](Compatibility-and-Protection-Details).
 
 Use `bash setup_xdp.sh --dry-run` and reinstall with logs. Do not manually detach a healthy fallback until the XDP cause is understood.
 
@@ -113,12 +131,14 @@ Match the counter to its layer:
 
 - `SYN_RATE_DROP`: per source.
 - `SYN_AGG_RATE_DROP`: source prefix.
-- `TCP_CONN_LIMIT_DROP`: established per source.
-- `TCP_CONN_PREFIX_LIMIT_DROP`: established per prefix.
-- `TCP_CONN_PORT_LIMIT_DROP`: total on port.
+- `PORT_NOT_AUTHORIZED`: endpoint policy or scope is missing.
+- `PROFILE_UNAVAILABLE_DROP`: required protection is unavailable.
+- `SYN_COOKIE_PORT_BUDGET_DROP`, `SYN_COOKIE_ACK_BUDGET_DROP`: optional cookie budgets.
 - `UDP_RATE_DROP`, `UDP_AGG_RATE_DROP`, `UDP_GLOBAL_RATE_DROP`: corresponding UDP layers.
 
-Check the owning process and `/etc/services` name shown by `axdp ports`. Adjust the narrow process/service override instead of globally disabling protection. NAT gateways may require less aggressive prefix grouping or a specific trusted/ACL rule.
+Check the owning process and `/etc/services` name shown by `axdp ports`. Adjust the narrow process/service override instead of globally disabling protection. NAT gateways may require less aggressive prefix grouping. The historical
+concurrent-connection counters are not current controls; use the
+[reason catalogue](Monitoring-and-Telemetry#reason-and-counter-reference).
 
 ## TUI has no live events
 
@@ -130,7 +150,8 @@ sudo ls -l /var/run/auto_xdp/pkt_events.sock
 sudo journalctl -u auto-xdp-relay -n 100 --no-pager
 ```
 
-Under-attack mode intentionally suppresses drop events. If the relay is missing after an upgrade, rerun `bash setup_xdp.sh --force` to install its service.
+Under-attack mode intentionally suppresses packet records. The nftables
+fallback has no XDP packet stream; restarting the relay cannot create one. If the relay is missing after an upgrade, rerun `bash setup_xdp.sh --force` to install its service.
 
 ## AbuseIPDB is not blocking
 

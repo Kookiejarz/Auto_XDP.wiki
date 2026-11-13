@@ -1,9 +1,6 @@
 # Monitoring and Telemetry
 
-> **Source status — 2026-11-08:** The packet-observation guide on this page was
-> migrated from the current working-source README. It may include changes that
-> have not yet appeared in a published release. Source-checkout paths below
-> refer to that working tree, not an assumed published file.
+Updated November 12, 2026 for [v26.11.12a](https://github.com/Kookiejarz/Auto_XDP/releases/tag/v26.11.12a).
 
 ## Operator views
 
@@ -18,6 +15,56 @@ sudo axdp tui
 fallback mode, then adds interface RX information. When an XDP reload changes
 the map ID, the CLI accumulates totals for the same interface in
 `/run/auto_xdp/axdp_stats.json`. `ResetHint` indicates a raw counter reset.
+
+## Screenshots
+
+These real terminal captures were made on isolated Linux on November 8, 2026.
+The first six use XDP Generic; the final view shows a separate nftables fallback
+installation. Approved HTTP listeners on 8080 and 9100 accept requests; the
+unapproved listener on 9090 remains blocked. These are functional examples,
+not performance results for the current release. Click an image for full size.
+
+### XDP overview
+
+[![XDP Generic Overview showing live traffic and approved services](https://raw.githubusercontent.com/Kookiejarz/Auto_XDP/f288da87f553e2fd9cb3b25aafe1c006e4af4b1e/assets/readme/xdp-overview.png)](https://raw.githubusercontent.com/Kookiejarz/Auto_XDP/f288da87f553e2fd9cb3b25aafe1c006e4af4b1e/assets/readme/xdp-overview.png)
+
+Traffic history, host resources, allowed ports and BPF counters.
+
+### Packet events
+
+[![Events showing sampled TCP_NEW_ALLOW and PORT_NOT_AUTHORIZED decisions](https://raw.githubusercontent.com/Kookiejarz/Auto_XDP/f288da87f553e2fd9cb3b25aafe1c006e4af4b1e/assets/readme/xdp-events.png)](https://raw.githubusercontent.com/Kookiejarz/Auto_XDP/f288da87f553e2fd9cb3b25aafe1c006e4af4b1e/assets/readme/xdp-events.png)
+
+Retained packet samples explain allow and drop decisions. This is not a log of every packet.
+
+### BPF maps
+
+[![BPF Maps showing types, occupancy and reported memory](https://raw.githubusercontent.com/Kookiejarz/Auto_XDP/f288da87f553e2fd9cb3b25aafe1c006e4af4b1e/assets/readme/xdp-maps.png)](https://raw.githubusercontent.com/Kookiejarz/Auto_XDP/f288da87f553e2fd9cb3b25aafe1c006e4af4b1e/assets/readme/xdp-maps.png)
+
+Map capacity and reported memory. A ~ marks sampled or cached counts; displayed link speed is not measured throughput.
+
+### Authorization audit
+
+[![Audit showing approved services and an unapproved listener](https://raw.githubusercontent.com/Kookiejarz/Auto_XDP/f288da87f553e2fd9cb3b25aafe1c006e4af4b1e/assets/readme/xdp-audit.png)](https://raw.githubusercontent.com/Kookiejarz/Auto_XDP/f288da87f553e2fd9cb3b25aafe1c006e4af4b1e/assets/readme/xdp-audit.png)
+
+Discovered listeners and their authorization decisions remain separate.
+
+### Approval requests
+
+[![Requests showing a pending request for TCP port 9090](https://raw.githubusercontent.com/Kookiejarz/Auto_XDP/f288da87f553e2fd9cb3b25aafe1c006e4af4b1e/assets/readme/xdp-requests.png)](https://raw.githubusercontent.com/Kookiejarz/Auto_XDP/f288da87f553e2fd9cb3b25aafe1c006e4af4b1e/assets/readme/xdp-requests.png)
+
+A pending request does not open its proposed port.
+
+### Handlers and modules
+
+[![Handlers showing available protection modules and their runtime status](https://raw.githubusercontent.com/Kookiejarz/Auto_XDP/f288da87f553e2fd9cb3b25aafe1c006e4af4b1e/assets/readme/xdp-handlers.png)](https://raw.githubusercontent.com/Kookiejarz/Auto_XDP/f288da87f553e2fd9cb3b25aafe1c006e4af4b1e/assets/readme/xdp-handlers.png)
+
+Available catalog entries are not necessarily loaded. Optional modules are disabled in this basic HTTP demonstration.
+
+### nftables fallback
+
+[![Overview showing nftables fallback and two approved TCP ports](https://raw.githubusercontent.com/Kookiejarz/Auto_XDP/f288da87f553e2fd9cb3b25aafe1c006e4af4b1e/assets/readme/linux-overview.png)](https://raw.githubusercontent.com/Kookiejarz/Auto_XDP/f288da87f553e2fd9cb3b25aafe1c006e4af4b1e/assets/readme/linux-overview.png)
+
+The fallback shows interface traffic and policy inventory. It does not supply XDP map inventory or the XDP packet-event stream.
 
 ## Packet observations
 
@@ -134,14 +181,15 @@ acceptance. These changes do not enable SYN cookies or alter exposure grants.
 
 ### GeoIP and further source documentation
 
-GeoIP is disabled by default and uses local MMDB files only. Configuration,
-upgrade/ABI notes, metric definitions, and module boundaries are in the
-`plans/information-plane.md` information-plane guide (source-checkout path). The phased scope and
-remaining work are tracked in the `plans/2026-09-05-information-plane.md` implementation plan (source-checkout path).
+GeoIP is disabled by default and uses local MMDB files only. Install the
+`geoip` extra in the Python environment used by `axdp tui`, set `[geoip]` with
+local `country_db` and `asn_db` paths, and restart the TUI after replacing the
+databases. There is no online lookup or automatic database download.
 
-Both plan paths above exist in the source checkout but were absent from the
-inspected `origin/main` at migration time; use the matching source checkout to
-read them.
+See [GeoIP configuration](Configuration-Reference#geoip), the
+[architecture reference](https://github.com/Kookiejarz/Auto_XDP/blob/v26.11.12a/architecture.md), and the
+[event decoder](https://github.com/Kookiejarz/Auto_XDP/blob/v26.11.12a/auto_xdp/telemetry/events.py)
+for observation boundaries and the v1/v2 event format.
 
 ## Relay service and missing observations
 
@@ -253,8 +301,9 @@ to take effect.
 
 ## Reason and counter reference
 
-The following catalogue matches the current working-source
-`auto_xdp/telemetry/events.py` and `bpf/include/counters.h`. Diagnostic counters
+The following catalogue matches the release
+[event decoder](https://github.com/Kookiejarz/Auto_XDP/blob/v26.11.12a/auto_xdp/telemetry/events.py) and
+[counter definitions](https://github.com/Kookiejarz/Auto_XDP/blob/v26.11.12a/bpf/include/counters.h). Diagnostic counters
 can overlap: never sum them to obtain packet or drop totals. The dedicated
 `byte_counters` map supplies packet/byte totals; `pkt_counters` contains these
 diagnostic counters. The CLI retains some historical display aliases for
@@ -331,9 +380,8 @@ reassigned.
 | 65 | `SCTP_PORT_NOT_AUTHORIZED` | SCTP destination port is not authorized. |
 | 66 | `ICMP_REPLY_UNTRACKED` | Echo reply has no matching confirmed Linux conntrack request. |
 
-The full catalogue and wire-format decoder are source-checkout paths in the
-current working tree; they were not present at those paths on the inspected
-`origin/main` when this page was migrated.
+Counter IDs are append-only. Reserved IDs are omitted above; diagnostic stages
+overlap and must not be added together as packet totals.
 
 ## Low-level inspection
 
@@ -342,15 +390,17 @@ For the default XDP pin directory:
 ```bash
 sudo bpftool map show pinned /sys/fs/bpf/xdp_fw/pkt_counters
 sudo bpftool map dump pinned /sys/fs/bpf/xdp_fw/byte_counters
+sudo bpftool map dump pinned /sys/fs/bpf/xdp_fw/tcp_whitelist
 sudo bpftool map dump pinned /sys/fs/bpf/xdp_fw/tcp_port_policies
 sudo bpftool map dump pinned /sys/fs/bpf/xdp_fw/endpoint_scopes
 sudo bpftool map dump pinned /sys/fs/bpf/xdp_fw/xdp_runtime_cfg
 ```
 
-`tcp_port_policies` is the current TCP policy map; the old `tcp_whitelist`
-inspection path is no longer the admission-policy map. A TCP port policy alone
-does not describe the entire admission decision: `endpoint_scopes` also limits
-address family, destination address, and ingress interface.
+`tcp_whitelist` stores structured public TCP endpoint policies;
+`tcp_zone_whitelist` supplies interface-specific policies. `tcp_port_policies`
+stores separate SYN rate controls. None alone describes the entire admission
+decision: `endpoint_scopes` also limits address family, destination address and
+ingress interface. Use [BPF maps](BPF-Maps-and-Low-Level-API) for the current ABI.
 
 For the nftables fallback:
 

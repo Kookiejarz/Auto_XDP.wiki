@@ -1,6 +1,6 @@
 # Installation, Upgrade, and Compatibility
 
-Updated on 2026-11-08 against the current working source, including installation details moved from the README. This page may describe changes that have not been released; the tagged-release example below installs the published release rather than this working-source baseline.
+Updated November 12, 2026 for [v26.11.12a](https://github.com/Kookiejarz/Auto_XDP/releases/tag/v26.11.12a).
 
 ## Requirements
 
@@ -20,12 +20,12 @@ The installer and runtime verify actual kernel capabilities before XDP activatio
 
 ## Install the latest release
 
-Check [GitHub Releases](https://github.com/Kookiejarz/Auto_XDP/releases/latest) first. The latest published release checked on 2026-11-08 is `v26.8.13a`:
+Check [GitHub Releases](https://github.com/Kookiejarz/Auto_XDP/releases/latest) first. The latest published release checked on November 12, 2026 is `v26.11.12a`:
 
 ```bash
 (
   set -e
-  AUTO_XDP_VERSION=v26.8.13a
+  AUTO_XDP_VERSION=v26.11.12a
   auto_xdp_tmp=$(mktemp -d)
   trap 'rm -rf "$auto_xdp_tmp"' EXIT
   curl --proto '=https' --proto-redir '=https' --tlsv1.2 -sSfL \
@@ -160,12 +160,25 @@ rc-service auto-xdp-relay status
 
 ## Upgrade
 
+Before moving from a legacy release, back up `/etc/auto_xdp` and review the
+[configuration migration notes](Configuration-Reference#legacy-configuration).
+Nonempty `permanent_ports` settings must become explicit service grants. Old
+module namespaces must move to `[modules.icmp]` and `[modules.syncookie]`.
+Do not copy only the Python files: BPF objects, map layouts, handlers and the
+controller must be upgraded together through the installer.
+
+A fresh installation defaults to audit mode. For an existing installation,
+inspect its mode, discover the actual SSH service and approve required access
+before enabling the new policy. See [First run](Home#first-run).
+
 ```bash
 sudo axdp check-update
 sudo axdp check-update --force
 ```
 
-Or reinstall from a new checkout:
+`check-update` compares with the repository source and is not a tagged-release
+pin. To stay on a chosen release, download its tagged archive as above.
+Reinstall from that archive or a reviewed checkout:
 
 ```bash
 bash setup_xdp.sh --force
@@ -173,7 +186,11 @@ bash setup_xdp.sh --force
 
 Updates use immutable generations and an atomic `current` symlink. The install transaction records the previous generation, candidate generation, and switch phase. If startup detects an interrupted switch, it attempts to restore the previous `current` target.
 
-Existing `config.toml` is preserved. New keys omitted from an older configuration use code defaults, so compare your configuration with the current repository sample after upgrading.
+Existing `config.toml` is preserved. Missing supported keys use code defaults,
+but rejected legacy settings still require migration; preserving a file does
+not make its old policy compatible. Compare it with the
+[current sample](https://github.com/Kookiejarz/Auto_XDP/blob/v26.11.12a/auto_xdp/default_config.toml) and review the
+audit explanation before enabling enforcement.
 
 ## Inspect the installed generation
 

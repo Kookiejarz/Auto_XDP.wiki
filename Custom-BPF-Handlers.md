@@ -1,8 +1,8 @@
 # Custom BPF Handlers
 
-> The TCP/UDP loading and map-sharing guidance under **Load and persist** was migrated on 2026-11-08 from the current working-source README and checked against that working source. It may describe changes not yet included in a published release.
+Updated November 12, 2026 for [v26.11.12a](https://github.com/Kookiejarz/Auto_XDP/releases/tag/v26.11.12a). See the [Handler SDK](https://github.com/Kookiejarz/Auto_XDP/blob/v26.11.12a/handlers/README.md) for the complete XDP/TC ABI and state-replacement contract.
 
-Custom handlers work only with the XDP backend. Auto XDP exposes two `BPF_PROG_TYPE_XDP` tail-call tables:
+Custom handlers work only with the XDP backend. The two general-purpose `BPF_PROG_TYPE_XDP` extension paths are:
 
 - Protocol slots, indexed by final IP protocol number 0–255, for GRE, ESP, SCTP, and other L4 protocols.
 - Port handlers, indexed by TCP or UDP destination port 1–65535, for application-specific validation.
@@ -110,7 +110,7 @@ Custom TCP/UDP port handlers can be loaded with
 The loader inspects the object with libbpf and reuses only declared public maps.
 The shared-map contract includes `slot_ctx_map`, `hblk4`, `hblk6`, `udp_hv4`,
 `udp_hv6`, `pkt_counters`, `byte_counters`, `pkt_ringbuf`, and `xdp_runtime_cfg`.
-The current working source also recognizes `profile_ctx_map`, `tc_handler_ctx`,
+The loader also recognizes `profile_ctx_map`, `tc_handler_ctx`,
 `sctp_whitelist`, `tcp_synck_policy`, `sync_run_cfg`, `sync_handoff4`, and
 `sync_handoff6`. Maps outside this shared-map contract remain private to the
 handler. A declared public map requires an existing compatible pinned instance;
@@ -135,7 +135,19 @@ The transactional load path:
 
 ## Execution position
 
-TCP/UDP port handlers run after base parsing and the main admission/rate policy for the port. Trusted or ACL-admitted UDP traffic can bypass a port handler. TCP handlers can use project-shared maps for multi-packet validation; the repository's Minecraft handler demonstrates pending dispatch, temporary validation state, and source blocking.
+TCP/UDP service traffic reaches port handlers only after structural parsing and
+the applicable endpoint and rate checks. Matching trusted or ACL UDP traffic
+can bypass the port handler. TCP protection profiles run through their dedicated
+dispatch table; Minecraft is configured with a subject's `protection.profile`,
+not as a legacy per-port object. Its XDP entry checks client traffic and its TC
+egress entry observes server progress using Linux conntrack and private proof
+maps. A handler installation alone never creates an exposure grant.
+
+Compatible handler replacement can reuse versioned private state maps.
+Incompatible state contracts reject the candidate and retain the old program;
+explicit unload discards private state. XDP and optional TC entries are verified
+and rolled back together on publication failure, but switching the two hooks
+is not atomic. See the [Handler SDK](https://github.com/Kookiejarz/Auto_XDP/blob/v26.11.12a/handlers/README.md).
 
 ## Built-in behavior
 

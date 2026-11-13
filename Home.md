@@ -12,6 +12,16 @@ for the capability checks and protection-specific limits.
 
 > Auto XDP can only filter packets that reach the host NIC. It cannot restore bandwidth already saturated by a volumetric attack. Use upstream scrubbing or DDoS-protected hosting for that threat.
 
+## Dashboard preview
+
+[![Auto XDP Overview in XDP Generic mode with traffic history, approved ports and packet counters](https://raw.githubusercontent.com/Kookiejarz/Auto_XDP/f288da87f553e2fd9cb3b25aafe1c006e4af4b1e/assets/readme/xdp-overview.png)](https://raw.githubusercontent.com/Kookiejarz/Auto_XDP/f288da87f553e2fd9cb3b25aafe1c006e4af4b1e/assets/readme/xdp-overview.png)
+
+XDP Generic on isolated Linux, captured November 8, 2026. HTTP requests reach
+approved ports 8080 and 9100 while the unapproved listener on 9090 stays blocked.
+These are functional demonstrations, not throughput measurements.
+See [all seven screenshots](Monitoring-and-Telemetry#screenshots) for events,
+maps, authorization, requests, handlers and the nftables fallback.
+
 ## Start here
 
 - [Installation and upgrades](Installation-and-Upgrade)
@@ -86,7 +96,7 @@ Auto XDP protects individual hosts. It can filter traffic that reaches the host,
 - [Security policies and rate limits](Security-Policies-and-Rate-Limits)
 - [BPF maps and low-level API](BPF-Maps-and-Low-Level-API)
 
-See the documentation baseline below when using these older reference pages.
+See the documentation baseline below for the release and screenshot dates.
 
 ## Important paths
 
@@ -107,16 +117,14 @@ See the documentation baseline below when using these older reference pages.
 
 ## Documentation baseline
 
-On November 8, 2026, the README's common commands, compatibility/protection,
-custom port-handler, packet-observation, benchmark, and important-behavior
-sections were moved into the guides linked above. The command, protection,
-handler, and telemetry guides describe the current working-source checkout,
-including changes that may not yet be available in a published release. The
-performance benchmark remains a historical measurement.
+The operational and technical references were reviewed on November 12, 2026
+against [v26.11.12a](https://github.com/Kookiejarz/Auto_XDP/releases/tag/v26.11.12a). They describe explicit service grants,
+current kernel conntrack integration and the current handler lifecycle.
+The [release notes](https://github.com/Kookiejarz/Auto_XDP/releases/tag/v26.11.12a) cover the upgrade boundary;
+[Installation and upgrades](Installation-and-Upgrade#upgrade) explains migration.
 
-Other reference pages retain their September 2, 2026 baseline (`a125c4e`) unless
-a page states otherwise. Those older pages can describe legacy automatic
-admission, permanent ports, or commands that are no longer supported. For the
-current service-approval workflow, use [Common commands](Common-Commands) and
-[Compatibility and protection details](Compatibility-and-Protection-Details),
-and check the help and configuration supplied by your installed version.
+Screenshots were captured on November 8, 2026 and illustrate the interface and
+basic authorization behavior; their counters are not measurements of the release.
+The [performance benchmark](Performance-Benchmark) remains a separate historical
+measurement. Consult `axdp --help` and the configuration bundled with your
+installed version when using an older release.
